@@ -1,0 +1,28 @@
+# 成品安装包（走 Release）
+*.exe
+*.apk
+*.idsig
+*.zip
+
+# Godot 导出包与构建中间物
+*.pck
+*.blob
+.godot/
+gdc/
+dec/
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+*.log
+
+# 签名密钥（敏感）
+*.keystore
+*.jks
+
+# 浏览器调试 profile
+.v7_profile*
+.pf*/
+
+# 系统杂项
+Thumbs.db

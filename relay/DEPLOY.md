@@ -1,0 +1,87 @@
+# 排行榜中继 · 已部署
+
+## 现状
+
+游戏原服务器 `https://mini-luppya-rank.febrero0713.workers.dev` 在国内被 **SNI 阻断**：DNS 被投毒到 `31.13.95.17`（Facebook IP）；绕过 DNS 直连真实 IP `104.21.9.38` 后 TCP 能连、**TLS 被按 SNI 重置**，换 8443/2053/2083/2087/2096 备用端口结果一样。客户端层面无解，只能换国内可达地址。
+
+已在自有 VPS 上部署中继。
+
+| 项 | 值 |
+|---|---|
+| 中继地址 | `http://20.18.11.64:8099` |
+| 上游 | `https://mini-luppya-rank.febrero0713.workers.dev` |
+| 服务器 | Azure `wt-win`（Japan East, Windows）· 资源组 `WTWIN-RG` |
+| 公网 IP | `20.18.11.64`（Static，不会变） |
+| 程序 | `C:\luppya-relay\rank_relay.py` · Python 3.11.9 |
+| 守护 | 计划任务 `LuppyaRelay`（SYSTEM / 开机启动 / 崩溃 5s 重启） |
+| 日志 | `C:\luppya-relay\relay.log` |
+| 放行 | Windows 规则 `LuppyaRelay8099` + NSG `Allow-LuppyaRelay8099`(prio 1007) |
+
+实测：国内裸网络 `GET /board` → `200`，0.43–0.48s，58KB 真实榜单；强杀进程后 12s 内自动恢复。
+
+## 为什么不用 443 / 为什么能走 HTTP
+
+- 443 被 sing-box（SS-2022）占用，且是私有协议不是 HTTP，无法复用；8787 被 `Microsoft-HTTPAPI` 占用；8080 是 twitter2qq 控制台。故新开 8099。
+- 游戏用 Godot 的 `HTTPRequest`，底层是引擎自带原生 socket，**不经过 Android Java 网络栈**，所以 `targetSdk=36` 的明文流量限制对它不生效。真机已加载出 425 名玩家榜单，无需域名与证书。
+
+## 游戏侧改动
+
+`scripts/rank.gd` 第 9 行：
+
+```gdscript
+const SERVER = "http://20.18.11.64:8099"   # 原: https://mini-luppya-rank.febrero0713.workers.dev
+```
+
+重新导出 `rank.gdc` 后替换进 APK，并保持 `assets/assets.sparsepck` 已移除（这是早前闪退的根因，见项目日志）。
+
+## 运维
+
+```bash
+# 看监听
+az vm run-command invoke -g WTWIN-RG -n wt-win --command-id RunPowerShellScript \
+  --scripts @- <<< 'Get-NetTCPConnection -State Listen -LocalPort 8099'
+
+# 重启服务
+az vm run-command invoke -g WTWIN-RG -n wt-win --command-id RunPowerShellScript \
+  --scripts @- <<< 'Restart-ScheduledTask -TaskName LuppyaRelay'
+
+# 国内验证
+curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:8099/board
+```
+
+## 安全边界
+
+只放行游戏真正用到的 **20 个**路由，其余 404（响应体是 `{"error": "bad_route"}`，可与上游的 `{"error":"not_found"}` 区分），不是开放代理。请求体上限 256KB，上游超时 12s。
+
+| 路由 | 用途 | 来源 |
+|---|---|---|
+| `/board` | 榜单首页（8 个分类各前 100） | rank.gd |
+| `/page?board=&page=` | 榜单分页（第 101 名往后） | rank.gd |
+| `/me?device=` | 我的排名 | rank.gd |
+| `/version` | 版本检查（含 url / note） | rank.gd |
+| `/name` | 设置昵称 | rank.gd |
+| `/submit` | 提交成绩 | rank.gd |
+| `/run` | 开始一局 | rank.gd |
+| `/life` | 体力 | rank.gd |
+| `/stats` | 统计 | rank.gd |
+| `/rainbow` | 彩蛋 | rank.gd |
+| `/time` | 服务器时钟校准（2026-12-03 版新增） | rank.gd |
+| `/gifts?device=` | 每周礼包列表（2026-12-03 版新增） | rank.gd |
+| `/claim` | 领取礼包（2026-12-03 版新增） | rank.gd |
+| `/boss?device=` | 周常 Boss 状态（2026-12-03 版新增） | boss.gd |
+| `/boss_tap` | 周常 Boss 敲击 | boss.gd |
+| `/boss_give` | 周常 Boss 投喂 | boss.gd |
+| `/boss_claim` | 周常 Boss 领奖 | boss.gd |
+| `/backup` | 云存档上传 | backup.gd |
+| `/restore` | 云存档恢复 | backup.gd |
+| `/market` | 冲月下注行情 | gazua.gd |
+
+> **踩坑记录**：初版只放了 6 个路由，导致「冲月」小游戏拿不到行情、榜单第 101 名往后全部显示「加载失败」。补路由不需要重打包 APK——APK 只认 `SERVER` 常量，路由在服务端控制。
+>
+> 2026-12-03 版官方新增 7 条路由（`/time` `/gifts` `/claim` `/boss` `/boss_tap` `/boss_give` `/boss_claim`），已同步补入。旧版客户端不会调用它们，补上不影响兼容。
+
+
+## 已知限制
+
+- 若 8099 日后被针对性封锁，需改为 TLS + 域名（届时可用免费域名 + Caddy 自动证书）。
+- 日志里 PowerShell 会把 Python 的 stderr 记为 `NativeCommandError`，属噪音，不影响运行。

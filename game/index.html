@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>打地鼠 · Monyami Edition</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    font-family: "PingFang SC","Microsoft YaHei",sans-serif;
+    background: linear-gradient(180deg,#2b2140 0%,#3a2a52 55%,#4a3060 100%);
+    display:flex; align-items:center; justify-content:center;
+    min-height:100vh; overflow:hidden; color:#fff;
+    user-select:none; -webkit-user-select:none;
+  }
+  body.shake { animation:shake .4s; }
+  @keyframes shake {
+    0%,100% { transform:translate(0,0); }
+    20% { transform:translate(-10px,4px); } 40% { transform:translate(9px,-5px); }
+    60% { transform:translate(-7px,-3px); } 80% { transform:translate(6px,4px); }
+  }
+  #flash { position:fixed; inset:0; background:#ff2d55; opacity:0; pointer-events:none; z-index:90; transition:opacity .12s; }
+  .stage {
+    width:min(94vw,560px);
+    background:linear-gradient(180deg,#ffeef4 0%,#ffd9e8 70%,#f7c7dd 100%);
+    border-radius:28px; padding:18px 18px 24px;
+    box-shadow:0 24px 70px rgba(0,0,0,.55), inset 0 0 0 4px #fff;
+    position:relative;
+  }
+  /* ---------- HUD ---------- */
+  .hud { display:flex; gap:10px; margin-bottom:14px; }
+  .hud .cell {
+    flex:1; background:#fff; border-radius:16px; padding:8px 6px;
+    text-align:center; box-shadow:0 3px 0 #eab6cd;
+  }
+  .cell .label { font-size:11px; color:#c0698f; letter-spacing:2px; }
+  .cell .val { font-size:22px; font-weight:800; color:#5a2b43; font-variant-numeric:tabular-nums; }
+  .cell.time .val.warn { color:#e0447a; animation:blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  .avatar {
+    width:52px; height:52px; border-radius:50%; object-fit:cover;
+    border:3px solid #fff; box-shadow:0 3px 0 #eab6cd; align-self:center;
+  }
+  /* 暂停按钮 */
+  .pause-btn {
+    width:52px; height:52px; border:none; border-radius:50%;
+    background:#fff; box-shadow:0 3px 0 #eab6cd;
+    font-size:20px; color:#c0698f; cursor:pointer; align-self:center;
+    display:flex; align-items:center; justify-content:center;
+    transition:transform .08s;
+  }
+  .pause-btn:active { transform:translateY(2px); }
+  .menu-btn {
+    font-size:15px; font-weight:700; letter-spacing:2px; color:#5a2b43;
+    background:#fff; border:none; border-radius:999px; padding:10px 34px; cursor:pointer;
+    box-shadow:0 4px 0 #eab6cd; transition:transform .08s;
+  }
+  .menu-btn:active { transform:translateY(3px); box-shadow:0 1px 0 #eab6cd; }
+  .menu-col { display:flex; flex-direction:column; gap:10px; align-items:center; }
+  /* ---------- Grid ---------- */
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .hole {
+    position:relative; aspect-ratio:1/0.92; overflow:hidden; cursor:none;
+    border-radius:18px;
+    background:linear-gradient(180deg,#bfe8ff 0%,#d8f4e2 58%,#8ed99a 58%,#6cc178 100%);
+    box-shadow:inset 0 -6px 0 rgba(0,0,0,.08), 0 3px 0 #57a862;
+  }
+  /* 坑口三层遮挡：暗坑(后) → 人物(中) → 草皮前沿(前) */
+  .hole .pit {
+    position:absolute; left:50%; bottom:7%; width:72%; height:26%;
+    transform:translateX(-50%);
+    background:radial-gradient(ellipse at 50% 30%, #241409 0 55%, #3d2413 78%, transparent 80%);
+    border-radius:50%; z-index:0;
+  }
+  .hole .lip {
+    position:absolute; left:-4%; bottom:-6%; width:108%; height:24%;
+    background:linear-gradient(180deg, #7ccb86 0%, #6cc178 45%, #57a862 100%);
+    border-radius:48% 48% 0 0 / 88% 88% 0 0;
+    box-shadow:0 -2px 0 rgba(255,255,255,.25);
+    z-index:3;
+  }
+  .mole-wrap {
+    position:absolute; left:50%; bottom:12%; width:84%;
+    transform:translateX(-50%) translateY(112%);
+    transition:transform .26s cubic-bezier(.45,0,.75,.35); /* 缩回：顺滑下落 */
+    pointer-events:none; z-index:1;
+  }
+  .hole.up .mole-wrap {
+    transform:translateX(-50%) translateY(-12%);
+    transition:transform .2s cubic-bezier(.3,1.35,.45,1);   /* 弹出：带一点回弹 */
+  }
+  .mole-wrap video {
+    width:100%; display:block; object-fit:contain;
+    transform-origin:50% 100%;
+    visibility:hidden;   /* 缩回坑里时彻底隐藏，防残帧闪现 */
+  }
+  .hole.up .mole-wrap video.peek { visibility:visible; animation:bob 1.5s ease-in-out infinite; }
+  /* 金色地鼠：兴奋动画 + 镀金滤镜（原素材底色与头发同色无法抠图，改用滤镜方案） */
+  .mole-wrap video.gold { filter: sepia(.6) saturate(2.8) hue-rotate(-18deg) brightness(1.08)
+    drop-shadow(0 0 12px rgba(255,196,40,.85)); }
+  /* 炸弹黑影：径向渐隐遮罩，让方形黑影像一团从坑里冒出的阴影 */
+  .mole-wrap video.bombface {
+    -webkit-mask-image: radial-gradient(ellipse 54% 52% at 50% 52%, #000 55%, transparent 80%);
+            mask-image: radial-gradient(ellipse 54% 52% at 50% 52%, #000 55%, transparent 80%);
+  }
+  @keyframes bob {
+    0%,100% { transform:translateY(0); }
+    50%     { transform:translateY(-2.5%); }
+  }
+  .hole.hit .mole-wrap { transition:transform .07s ease-out; }
+  .hole.hit .mole-wrap video { animation:squash .3s ease-out forwards; }
+  @keyframes squash {
+    0% { transform:scale(1,1); }
+    35% { transform:scale(1.26,.62) rotate(-5deg); }
+    100% { transform:scale(1.1,.8) rotate(0deg); }
+  }
+  video.hurt { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity:0; pointer-events:none; }
+  video.hurt.play { opacity:1; }
+  /* ---------- Floating score & stars ---------- */
+  .pop {
+    position:absolute; left:50%; top:24%; transform:translateX(-50%);
+    font-size:22px; font-weight:900; color:#ff4f8b;
+    text-shadow:0 2px 0 #fff, 0 0 8px #fff;
+    pointer-events:none; animation:popup .7s ease-out forwards; z-index:5;
+    white-space:nowrap;
+  }
+  .pop.bonus { color:#f7a417; font-size:26px; }
+  .pop.miss { color:#7a7a7a; }
+  .pop.boom { color:#c0182f; font-size:28px; }
+  @keyframes popup {
+    0% { opacity:0; transform:translate(-50%,10px) scale(.5); }
+    25% { opacity:1; transform:translate(-50%,-6px) scale(1.15); }
+    100% { opacity:0; transform:translate(-50%,-46px) scale(1); }
+  }
+  .star { position:absolute; width:14px; height:14px; pointer-events:none; z-index:6;
+    font-size:14px; line-height:14px; text-align:center; }
+  /* ---------- Hammer cursor ---------- */
+  #hammer {
+    position:fixed; width:74px; height:74px; pointer-events:none; z-index:99;
+    transform-origin:78% 82%; transform:translate(-8px,-64px) rotate(-32deg); display:none;
+  }
+  #hammer.swing { animation:swing .16s ease-out; }
+  @keyframes swing {
+    0% { transform:translate(-8px,-64px) rotate(-32deg); }
+    45% { transform:translate(-8px,-64px) rotate(38deg) scale(1.05); }
+    100% { transform:translate(-8px,-64px) rotate(-32deg); }
+  }
+  #hammer svg { width:100%; height:100%; filter:drop-shadow(0 4px 6px rgba(0,0,0,.3)); }
+  body.touch #hammer { display:none !important; }
+  /* ---------- Overlays ---------- */
+  .overlay {
+    position:absolute; inset:0; border-radius:28px; z-index:20;
+    background:rgba(58,26,44,.62); backdrop-filter:blur(6px);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    justify-content:safe center;
+    gap:12px; text-align:center; padding:16px;
+    overflow-y:auto; -webkit-overflow-scrolling:touch;  /* 小屏兜底可滚动 */
+  }
+  .overlay.hidden { display:none; }
+  .overlay h1 { font-size:32px; letter-spacing:4px; text-shadow:0 3px 0 #d6417a; flex-shrink:0; }
+  .overlay .sub { font-size:13.5px; color:#ffd7e6; line-height:1.75; }
+  .overlay .art {
+    border-radius:18px; border:4px solid #fff; box-shadow:0 10px 26px rgba(0,0,0,.35);
+    max-height:clamp(120px, 28vh, 320px); object-fit:contain; background:#fff;
+    flex-shrink:1; min-height:0;
+  }
+  /* 矮屏（手机竖屏）：压缩标题与插图，保证按钮可见 */
+  @media (max-height: 760px) {
+    .overlay { gap:8px; padding:12px; }
+    .overlay h1 { font-size:24px; letter-spacing:3px; }
+    .overlay .art { max-height:24vh; border-width:3px; }
+    .btn { padding:11px 40px; font-size:17px; }
+  }
+  @media (max-height: 620px) {
+    .overlay .art { max-height:18vh; }
+    .rules { display:none; }   /* 极矮屏隐藏规则行保按钮 */
+  }
+  .overlay .bigscore { font-size:52px; font-weight:900; color:#ffd447; text-shadow:0 3px 0 #b46a00; line-height:1.1; }
+  .btn {
+    font-size:19px; font-weight:800; letter-spacing:3px; color:#fff;
+    background:linear-gradient(180deg,#ff6fa5,#e0447a);
+    border:none; border-radius:999px; padding:13px 46px; cursor:pointer;
+    box-shadow:0 5px 0 #a92654, 0 10px 20px rgba(0,0,0,.25);
+    transition:transform .08s;
+  }
+  .btn:active { transform:translateY(4px); box-shadow:0 1px 0 #a92654; }
+  .charge-deco { position:absolute; right:10px; bottom:8px; width:92px; z-index:1;
+    border-radius:12px; opacity:.95; mix-blend-mode:multiply; }
+  .rules { display:flex; gap:8px; font-size:12px; color:#fff; flex-wrap:wrap; justify-content:center; }
+  .rules span { background:rgba(255,255,255,.16); border-radius:8px; padding:4px 8px; }
+  /* 难度选择 */
+  .diff-row { display:flex; gap:10px; margin-top:2px; }
+  .diff {
+    font-size:15px; font-weight:700; letter-spacing:1px; color:#8a5a70;
+    background:rgba(255,255,255,.75); border:2px solid transparent;
+    border-radius:12px; padding:9px 18px; cursor:pointer; transition:all .12s;
+  }
+  .diff:active { transform:translateY(2px); }
+  .diff.sel {
+    color:#fff; background:linear-gradient(180deg,#ff6fa5,#e0447a);
+    border-color:#fff; box-shadow:0 3px 0 #a92654;
+  }
+</style>
+</head>
+<body>
+<div id="flash"></div>
+<div class="stage" id="stage">
+  <div class="hud">
+    <img class="avatar" src="assets/avatar.jpg" alt="monyami">
+    <div class="cell time"><div class="label">时间</div><div class="val" id="time">60</div></div>
+    <div class="cell"><div class="label">得分</div><div class="val" id="score">0</div></div>
+    <div class="cell"><div class="label">连击</div><div class="val" id="combo">-</div></div>
+    <div class="cell"><div class="label">最高分</div><div class="val" id="best">0</div></div>
+    <button class="pause-btn" id="pauseBtn" title="暂停 (Esc)">⏸</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <img class="charge-deco" src="assets/charge.gif" alt="充电中">
+
+  <div class="overlay" id="startOverlay">
+    <h1>打 地 鼠</h1>
+    <img class="art" src="assets/art-start.jpg" alt="monyami">
+    <div class="rules">
+      <span>🐹 敲小人 +10</span><span>⭐ 金色 +50</span><span>💀 黑影 -30</span><span>🔥 连击加成</span>
+    </div>
+    <div class="diff-row" id="diffRow">
+      <button class="diff" data-d="easy">🐢 简单</button>
+      <button class="diff sel" data-d="normal">🙂 普通</button>
+      <button class="diff" data-d="hard">🔥 困难</button>
+    </div>
+    <button class="btn" id="startBtn">开 始</button>
+  </div>
+
+  <div class="overlay hidden" id="pauseOverlay">
+    <h1>⏸ 暂停中</h1>
+    <div class="menu-col">
+      <button class="btn" id="resumeBtn">继 续</button>
+      <button class="menu-btn" id="restartBtn">重新开始</button>
+      <button class="menu-btn" id="menuBtn">回主菜单</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="endOverlay">
+    <h1 id="endTitle">时间到！</h1>
+    <img class="art" id="endArt" src="assets/art-end-low.jpg" alt="">
+    <div class="bigscore" id="finalScore">0</div>
+    <div class="sub" id="endSub">最高纪录 0</div>
+    <button class="btn" id="againBtn">再 来 一 局</button>
+  </div>
+</div>
+
+<div id="hammer">
+  <svg viewBox="0 0 100 100">
+    <g transform="rotate(40 50 50)">
+      <rect x="44" y="8" width="12" height="52" rx="6" fill="#a8703f" stroke="#7c4d24" stroke-width="3"/>
+      <rect x="20" y="2" width="60" height="26" rx="10" fill="#ff7fae" stroke="#c2406e" stroke-width="4"/>
+      <rect x="20" y="2" width="60" height="10" rx="5" fill="#ffa5c4" stroke="none"/>
+    </g>
+  </svg>
+</div>
+
+<script>
+const GAME_TIME = 60, HOLES = 9, MAX_UP = 2;   // 同屏最多同时 2 只
+/* 难度参数：刷怪间隔 / 停留时长（ms，随时间递减）/ 双开概率 / 递增斜率 */
+const DIFFS = {
+  easy:   { base: 820, min: 600, upBase: 1400, upMin: 1100, dbl: 0.04, ramp: 3 },
+  normal: { base: 680, min: 460, upBase: 1200, upMin:  950, dbl: 0.14, ramp: 4.5 },
+  hard:   { base: 520, min: 300, upBase:  980, upMin:  700, dbl: 0.28, ramp: 6.5 },
+};
+const SRC = {
+  normal: ["assets/normal-peek.webm", "assets/normal-tongue.webm", "assets/normal-happy.webm"],
+  golden: "assets/normal-happy.webm",   // 金色 = 兴奋动画 + .gold 镀金滤镜
+  bomb:   "assets/bomb.webm",
+  hurt:   "assets/hurt.webm",
+};
+
+const grid = document.getElementById("grid");
+const timeEl = document.getElementById("time"), scoreEl = document.getElementById("score");
+const comboEl = document.getElementById("combo"), bestEl = document.getElementById("best");
+const startOverlay = document.getElementById("startOverlay"), endOverlay = document.getElementById("endOverlay");
+const pauseOverlay = document.getElementById("pauseOverlay");
+const finalScoreEl = document.getElementById("finalScore"), endSub = document.getElementById("endSub");
+const endTitle = document.getElementById("endTitle"), endArt = document.getElementById("endArt");
+const hammer = document.getElementById("hammer"), flash = document.getElementById("flash");
+
+let best = +(localStorage.getItem("monyami_best") || 0);
+bestEl.textContent = best;
+let diff = localStorage.getItem("monyami_diff") || "normal";
+if (!DIFFS[diff]) diff = "normal";
+const D = () => DIFFS[diff];
+let score = 0, combo = 0, comboTimer = null, maxCombo = 0;
+let timeLeft = GAME_TIME, running = false, tickTimer = null, spawner = null;
+const holeStates = [];
+
+/* ---- build holes with stacked videos ---- */
+for (let i = 0; i < HOLES; i++) {
+  const hole = document.createElement("div");
+  hole.className = "hole";
+  hole.innerHTML = `
+    <div class="pit"></div>
+    <div class="mole-wrap"><video class="peek" muted playsinline loop preload="auto"></video></div>
+    <video class="hurt" muted playsinline preload="auto" src="${SRC.hurt}"></video>
+    <div class="lip"></div>`;
+  hole.addEventListener("pointerdown", e => onHit(i, e));
+  grid.appendChild(hole);
+  holeStates.push({ el: hole, peek: hole.querySelector(".peek"), hurt: hole.querySelector(".hurt"),
+                    up: false, type: null, hideTimer: null });
+}
+
+/* ---- audio ---- */
+let AC = null;
+function ac() { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); return AC; }
+function beep(freq, dur, type = "sine", vol = 0.25, slideTo = null) {
+  try {
+    const a = ac(), o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, a.currentTime);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, a.currentTime + dur);
+    g.gain.setValueAtTime(vol, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+    o.connect(g).connect(a.destination);
+    o.start(); o.stop(a.currentTime + dur);
+  } catch (e) {}
+}
+const sndHit  = () => { beep(660, .12, "square", .18, 990); beep(1320, .09, "sine", .12); };
+const sndGold = () => { beep(880, .1, "square", .2, 1760); setTimeout(() => beep(1320, .15, "sine", .18, 2200), 80); };
+const sndBoom = () => { beep(110, .35, "sawtooth", .3, 45); beep(80, .3, "square", .2, 40); };
+const sndMiss = () => beep(160, .18, "sawtooth", .12, 90);
+const sndEnd  = () => [523,659,784,1047].forEach((f,i) => setTimeout(() => beep(f, .22, "triangle", .2), i*130));
+
+/* ---- game flow ---- */
+function startGame() {
+  score = 0; combo = 0; maxCombo = 0; timeLeft = GAME_TIME;
+  updateHUD(); timeEl.textContent = timeLeft; timeEl.classList.remove("warn");
+  startOverlay.classList.add("hidden");
+  endOverlay.classList.add("hidden");
+  pauseOverlay.classList.add("hidden");
+  holeStates.forEach(resetHole);
+  running = true;
+  try { ac().resume(); } catch (e) {}
+  tickTimer = setInterval(tick, 1000);
+  scheduleSpawn(500);
+}
+function endGame() {
+  running = false;
+  paused = false;
+  clearInterval(tickTimer); clearTimeout(spawner);
+  holeStates.forEach(resetHole);
+  pauseOverlay.classList.add("hidden");
+  sndEnd();
+  const isRecord = score > best && score > 0;
+  if (score > best) { best = score; localStorage.setItem("monyami_best", best); }
+  bestEl.textContent = best;
+  finalScoreEl.textContent = score;
+  endSub.textContent = `最高纪录 ${best} · 最高连击 x${maxCombo}`;
+  // tiered end-screen art
+  if (score >= 300)      { endArt.src = "assets/art-end-high.jpg"; endTitle.textContent = isRecord ? "新纪录！🎉" : "太强了！"; }
+  else if (score >= 120) { endArt.src = "assets/art-end-mid.png";  endTitle.textContent = isRecord ? "新纪录！🎉" : "不错不错？"; }
+  else                   { endArt.src = "assets/art-end-low.jpg";  endTitle.textContent = isRecord ? "新纪录！🎉" : "再练练吧…"; }
+  endOverlay.classList.remove("hidden");
+}
+function tick() {
+  timeLeft--;
+  timeEl.textContent = timeLeft;
+  timeEl.classList.toggle("warn", timeLeft <= 10);
+  if (timeLeft <= 0) endGame();
+}
+
+/* ---- pause / resume / to-menu ---- */
+let paused = false;
+function pauseGame() {
+  if (!running || paused) return;
+  paused = true;
+  running = false;   // 暂停期间屏蔽点击计分
+  clearInterval(tickTimer); clearTimeout(spawner);
+  holeStates.forEach(h => { if (h.up) h.peek.pause(); });
+  pauseOverlay.classList.remove("hidden");
+}
+function resumeGame() {
+  if (!paused) return;
+  paused = false;
+  pauseOverlay.classList.add("hidden");
+  holeStates.forEach(h => { if (h.up) h.peek.play().catch(() => {}); });
+  running = true;
+  tickTimer = setInterval(tick, 1000);
+  scheduleSpawn(500);
+}
+function toMenu() {
+  paused = false;
+  running = false;
+  clearInterval(tickTimer); clearTimeout(spawner);
+  holeStates.forEach(resetHole);
+  pauseOverlay.classList.add("hidden");
+  endOverlay.classList.add("hidden");
+  score = 0; combo = 0; updateHUD();
+  timeLeft = GAME_TIME; timeEl.textContent = timeLeft; timeEl.classList.remove("warn");
+  startOverlay.classList.remove("hidden");
+}
+
+/* ---- spawning ---- */
+function spawnInterval() { const d = D(); return Math.max(d.min, d.base - (GAME_TIME - timeLeft) * d.ramp); }
+function upDuration()    { const d = D(); return Math.max(d.upMin, d.upBase - (GAME_TIME - timeLeft) * (d.ramp * 1.4)); }
+function scheduleSpawn(delay) {
+  if (!running) return;
+  spawner = setTimeout(() => {
+    if (!running) return;
+    popRandom();
+    if (Math.random() < D().dbl) setTimeout(() => running && popRandom(), 160);
+    scheduleSpawn(spawnInterval() + Math.random() * 200);
+  }, delay);
+}
+function pickType() {
+  const r = Math.random();
+  if (r < 0.16) return "golden";
+  if (r < 0.34) return "bomb";
+  return "normal";
+}
+function popRandom() {
+  if (holeStates.filter(h => h.up).length >= MAX_UP) return;   // 同屏上限
+  const idle = holeStates.filter(h => !h.up);
+  if (!idle.length) return;
+  const h = idle[Math.floor(Math.random() * idle.length)];
+  h.up = true;
+  h.type = pickType();
+  const src = h.type === "golden" ? SRC.golden : h.type === "bomb" ? SRC.bomb
+            : SRC.normal[Math.floor(Math.random() * SRC.normal.length)];
+  h.peek.classList.toggle("gold", h.type === "golden");
+  h.peek.classList.toggle("bombface", h.type === "bomb");
+  if (!h.peek.src.endsWith(src.split("/").pop())) h.peek.src = src;
+  h.peek.currentTime = 0;
+  h.peek.play().catch(() => {});
+  h.el.classList.add("up");
+  h.hideTimer = setTimeout(() => hide(h), upDuration() + Math.random() * 250);
+}
+function hide(h) {
+  h.el.classList.remove("up");
+  h.up = false; h.type = null;
+  h.peek.pause();
+}
+function resetHole(h) {
+  clearTimeout(h.hideTimer);
+  h.up = false; h.type = null;
+  h.peek.pause();
+  h.hurt.classList.remove("play");
+  h.el.classList.remove("up", "hit");
+}
+
+/* ---- hitting ---- */
+function onHit(i, e) {
+  if (!running) return;
+  swingHammer();
+  const h = holeStates[i];
+  if (!h.up) {
+    combo = 0; clearTimeout(comboTimer);
+    sndMiss();
+    spawnPop(h.el, "落空…", "miss");
+    updateHUD();
+    return;
+  }
+  clearTimeout(h.hideTimer);
+  if (h.type === "bomb") {
+    score = Math.max(0, score - 30);
+    combo = 0; clearTimeout(comboTimer);
+    sndBoom();
+    spawnPop(h.el, "-30 💀", "boom");
+    flash.style.opacity = .45;
+    setTimeout(() => flash.style.opacity = 0, 130);
+    document.body.classList.remove("shake"); void document.body.offsetWidth;
+    document.body.classList.add("shake");
+  } else {
+    combo++;
+    maxCombo = Math.max(maxCombo, combo);
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { combo = 0; updateHUD(); }, 1800);
+    const mult = Math.min(5, 1 + Math.floor(combo / 3));
+    const gained = (h.type === "golden" ? 50 : 10) * mult;
+    score += gained;
+    h.type === "golden" ? sndGold() : sndHit();
+    spawnPop(h.el, `+${gained}` + (mult > 1 ? ` ×${mult}` : ""), h.type === "golden" ? "bonus" : "");
+    spawnStars(h.el, h.type === "golden" ? 8 : 5);
+  }
+  // hurt reaction: play hurt video over the mole, squash, then retract
+  h.el.classList.add("hit");
+  h.el.classList.remove("up");
+  h.peek.pause();
+  h.hurt.currentTime = 0;
+  h.hurt.classList.add("play");
+  h.hurt.play().catch(() => {});
+  setTimeout(() => {
+    h.el.classList.remove("hit");
+    h.hurt.classList.remove("play");
+    h.up = false; h.type = null;
+  }, 450);
+  updateHUD();
+}
+function updateHUD() {
+  scoreEl.textContent = score;
+  comboEl.innerHTML = combo >= 2 ? `x${combo}` : "-";
+}
+function spawnPop(hole, text, cls) {
+  const p = document.createElement("div");
+  p.className = "pop " + cls;
+  p.textContent = text;
+  hole.appendChild(p);
+  setTimeout(() => p.remove(), 750);
+}
+function spawnStars(hole, n) {
+  const chars = ["✨", "⭐", "💥", "💫"];
+  for (let k = 0; k < n; k++) {
+    const s = document.createElement("div");
+    s.className = "star";
+    s.textContent = chars[Math.floor(Math.random() * chars.length)];
+    s.style.left = (38 + Math.random() * 26) + "%";
+    s.style.top = (30 + Math.random() * 20) + "%";
+    hole.appendChild(s);
+    const dx = (Math.random() - .5) * 90, dy = -30 - Math.random() * 50;
+    s.animate([
+      { transform: "translate(0,0) scale(.4)", opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) scale(1.2)`, opacity: 0 }
+    ], { duration: 550 + Math.random() * 250, easing: "cubic-bezier(.2,.7,.4,1)" });
+    setTimeout(() => s.remove(), 850);
+  }
+}
+
+/* ---- hammer cursor ---- */
+let isTouch = false;
+window.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch") { isTouch = true; document.body.classList.add("touch"); }
+}, { passive: true });
+document.addEventListener("pointermove", e => {
+  if (isTouch || e.pointerType === "touch") return;
+  hammer.style.display = "block";
+  hammer.style.left = e.clientX + "px";
+  hammer.style.top = e.clientY + "px";
+});
+function swingHammer() {
+  if (isTouch) return;
+  hammer.classList.remove("swing");
+  void hammer.offsetWidth;
+  hammer.classList.add("swing");
+}
+document.addEventListener("keydown", e => {
+  if (e.code === "Escape" || e.code === "KeyP") {
+    e.preventDefault();
+    if (paused) resumeGame(); else pauseGame();
+    return;
+  }
+  if ((e.code === "Space" || e.code === "Enter") && !running) {
+    e.preventDefault();
+    if (paused) { resumeGame(); return; }
+    // 只在开始/结算界面时开局，避免暂停误触
+    if (!pauseOverlay.classList.contains("hidden")) return;
+    startGame();
+  }
+});
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("againBtn").addEventListener("click", startGame);
+document.getElementById("pauseBtn").addEventListener("click", pauseGame);
+document.getElementById("resumeBtn").addEventListener("click", resumeGame);
+document.getElementById("restartBtn").addEventListener("click", () => { paused = false; startGame(); });
+document.getElementById("menuBtn").addEventListener("click", toMenu);
+
+/* 难度选择 */
+const diffRow = document.getElementById("diffRow");
+function renderDiff() {
+  diffRow.querySelectorAll(".diff").forEach(b => b.classList.toggle("sel", b.dataset.d === diff));
+}
+diffRow.addEventListener("click", e => {
+  const b = e.target.closest(".diff");
+  if (!b) return;
+  diff = b.dataset.d;
+  localStorage.setItem("monyami_diff", diff);
+  renderDiff();
+});
+renderDiff();
+
+/* exe 模式心跳：关窗后宿主进程自动退出 */
+if (location.protocol.startsWith("http")) {
+  setInterval(() => fetch("/ping").catch(() => {}), 5000);
+}
+</script>
+</body>
+</html>

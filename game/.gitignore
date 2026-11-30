@@ -1,0 +1,6 @@
+node_modules/
+sea-prep.blob
+*.class
+out.log
+.DS_Store
+build/WhackAMole-Monyami.exe

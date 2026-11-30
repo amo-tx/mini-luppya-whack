@@ -1,0 +1,23 @@
+{
+  "main": "server.js",
+  "output": "sea-prep.blob",
+  "disableExperimentalSEAWarning": true,
+  "useSnapshot": false,
+  "useCodeCache": true,
+  "assets": {
+    "index.html": "../index.html",
+    "assets/art-end-high.jpg": "../assets/art-end-high.jpg",
+    "assets/art-end-low.jpg": "../assets/art-end-low.jpg",
+    "assets/art-end-mid.png": "../assets/art-end-mid.png",
+    "assets/art-shock.png": "../assets/art-shock.png",
+    "assets/art-start.jpg": "../assets/art-start.jpg",
+    "assets/avatar.jpg": "../assets/avatar.jpg",
+    "assets/bomb.webm": "../assets/bomb.webm",
+    "assets/charge.gif": "../assets/charge.gif",
+    "assets/hurt.webm": "../assets/hurt.webm",
+    "assets/icon.png": "../assets/icon.png",
+    "assets/normal-happy.webm": "../assets/normal-happy.webm",
+    "assets/normal-peek.webm": "../assets/normal-peek.webm",
+    "assets/normal-tongue.webm": "../assets/normal-tongue.webm"
+  }
+}
