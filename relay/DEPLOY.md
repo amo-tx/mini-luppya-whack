@@ -51,7 +51,7 @@ curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:
 
 ## 安全边界
 
-只放行游戏真正用到的 **20 个**路由，其余 404（响应体是 `{"error": "bad_route"}`，可与上游的 `{"error":"not_found"}` 区分），不是开放代理。请求体上限 256KB，上游超时 12s。
+只放行游戏真正用到的 **26 个**路由，其余 404（响应体是 `{"error": "bad_route"}`，可与上游的 `{"error":"not_found"}` 区分），不是开放代理。请求体上限 256KB，上游超时 12s。
 
 | 路由 | 用途 | 来源 |
 |---|---|---|
@@ -72,6 +72,10 @@ curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:
 | `/boss_tap` | 周常 Boss 敲击 | boss.gd |
 | `/boss_give` | 周常 Boss 投喂 | boss.gd |
 | `/boss_claim` | 周常 Boss 领奖 | boss.gd |
+| `/boss_claim_all` | 周常 Boss 一键全领（POST） | boss.gd |
+| `/boss_week?device=` | **周常 Boss 周榜（点击 / 投入两个榜）** | boss.gd `fetch_week` |
+| `/icon` | 头像设置（POST） | rank.gd |
+| `/bar` | 配色条设置（POST） | rank.gd |
 | `/backup` | 云存档上传 | backup.gd |
 | `/restore` | 云存档恢复 | backup.gd |
 | `/market` | 冲月下注行情 | gazua.gd |
@@ -79,6 +83,22 @@ curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:
 > **踩坑记录**：初版只放了 6 个路由，导致「冲月」小游戏拿不到行情、榜单第 101 名往后全部显示「加载失败」。补路由不需要重打包 APK——APK 只认 `SERVER` 常量，路由在服务端控制。
 >
 > 2026-12-03 版官方新增 7 条路由（`/time` `/gifts` `/claim` `/boss` `/boss_tap` `/boss_give` `/boss_claim`），已同步补入。旧版客户端不会调用它们，补上不影响兼容。
+>
+> **2026-12-07 补 `/boss_week` `/boss_claim_all` `/icon` `/bar`**：周常 Boss 的「点击 / 投入」周榜走 `GET /boss_week`，该路由一直不在白名单，中继直接回 `{"error":"bad_route"}`，客户端只看到「순위표를 받지 못했어요 · 잠시 뒤에 다시 열어 주세요」（无法加载排行 · 稍后再试）。同理 `/icon` `/bar`（头像与配色保存）、`/boss_claim_all`（一键领奖）也在漏。判断方法：响应体是 `bad_route` 才是白名单缺失，`not_found` 是上游自己没有该路由（GET 打 POST-only 路由就会这样）。
+
+### 改路由后的重启姿势（重要）
+
+`Restart-ScheduledTask` **不会**杀掉计划任务派生的 `python.exe`，8099 仍被旧进程占着，改完等于没改。必须按端口找到 PID 强杀再起：
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8099 -ErrorAction SilentlyContinue |
+  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+Start-Sleep 2
+schtasks /End /TN LuppyaRelay
+schtasks /Run /TN LuppyaRelay
+```
+
+> 另外：15KB 的整文件 base64 塞进 `az vm run-command --scripts "..."` 会报「命令行太长」（Windows 32767 字符上限）。要么 `--scripts @patch.ps1` 走文件，要么只做定点字符串替换（见 `deploy_patch.py`）。
 
 
 ## 已知限制
