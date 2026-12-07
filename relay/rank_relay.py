@@ -43,7 +43,7 @@ ALLOWED_PATHS = {
     "/board", "/page", "/me", "/version", "/name", "/submit", "/run",
     "/life", "/stats", "/rainbow", "/backup", "/restore", "/market",
     "/time", "/gifts", "/claim", "/boss", "/boss_tap", "/boss_give",
-    "/boss_claim",
+    "/boss_claim", "/fix", "/fix_done",
 }
 MAX_BODY = 256 * 1024
 TIMEOUT = 12
