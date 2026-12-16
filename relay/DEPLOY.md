@@ -51,7 +51,7 @@ curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:
 
 ## 安全边界
 
-只放行游戏真正用到的 **26 个**路由，其余 404（响应体是 `{"error": "bad_route"}`，可与上游的 `{"error":"not_found"}` 区分），不是开放代理。请求体上限 256KB，上游超时 12s。
+只放行游戏真正用到的 **26 个**主游戏路由，外加伴侣小游戏的 `/goguma/*` 前缀（仅 5 个子路径），其余 404（响应体是 `{"error": "bad_route"}`，可与上游的 `{"error":"not_found"}` 区分），不是开放代理。请求体上限 256KB，上游超时 12s。
 
 | 路由 | 用途 | 来源 |
 |---|---|---|
@@ -79,12 +79,17 @@ curl -s -m 20 --noproxy '*' -o /dev/null -w "%{http_code}\n" http://20.18.11.64:
 | `/backup` | 云存档上传 | backup.gd |
 | `/restore` | 云存档恢复 | backup.gd |
 | `/market` | 冲月下注行情 | gazua.gd |
+| `/goguma/<path>` | **伴侣小游戏《快逃！红薯！》排行榜**（`/goguma` 前缀整体转发到 `GOGUMA_UPSTREAM`，目前放行 `/board /me /name /submit /run`） | goguma `rank.gd`（`SERVER` 已改为 `http://20.18.11.64:8099/goguma`） |
 
 > **踩坑记录**：初版只放了 6 个路由，导致「冲月」小游戏拿不到行情、榜单第 101 名往后全部显示「加载失败」。补路由不需要重打包 APK——APK 只认 `SERVER` 常量，路由在服务端控制。
 >
 > 2026-12-03 版官方新增 7 条路由（`/time` `/gifts` `/claim` `/boss` `/boss_tap` `/boss_give` `/boss_claim`），已同步补入。旧版客户端不会调用它们，补上不影响兼容。
 >
 > **2026-12-07 补 `/boss_week` `/boss_claim_all` `/icon` `/bar`**：周常 Boss 的「点击 / 投入」周榜走 `GET /boss_week`，该路由一直不在白名单，中继直接回 `{"error":"bad_route"}`，客户端只看到「순위표를 받지 못했어요 · 잠시 뒤에 다시 열어 주세요」（无法加载排行 · 稍后再试）。同理 `/icon` `/bar`（头像与配色保存）、`/boss_claim_all`（一键领奖）也在漏。判断方法：响应体是 `bad_route` 才是白名单缺失，`not_found` 是上游自己没有该路由（GET 打 POST-only 路由就会这样）。
+>
+> **2026-12-16 新增 `/goguma/*` 前缀路由**：伴侣小游戏《快逃！红薯！》使用独立上游 `https://goguma-rank.febrero0713.workers.dev`，国内直连超时（同 worker 域被阻断 / SNI 无响应），导致游戏内排行榜「加载失败」。中继现把 `/goguma/<子路径>` 原样转发到 `GOGUMA_UPSTREAM`（默认上述 worker，可用环境变量覆盖），仅放行 `/board` `/me` `/name` `/submit` `/run` 五个子路径，其他子路径和以前一样回 `bad_route`。游戏端 `rank.gd` 的 `SERVER` 由 `https://goguma-rank.febrero0713.workers.dev` 改为 `http://20.18.11.64:8099/goguma`。验证：本地 `curl http://20.18.11.64:8099/goguma/board` 返回 200（约 37KB）；`/goguma/nope` 返回 404 `bad_route`。
+>
+> 部署本次改动时，`az vm run-command` 用 `--scripts @xxx.ps1` 传脚本（见下），并备份原文件为 `rank_relay.py.bak_goguma`。
 
 ### 改路由后的重启姿势（重要）
 

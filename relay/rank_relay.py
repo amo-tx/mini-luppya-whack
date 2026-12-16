@@ -36,6 +36,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 UPSTREAM = os.environ.get(
     "UPSTREAM", "https://mini-luppya-rank.febrero0713.workers.dev"
 ).rstrip("/")
+# 伴侣小游戏《快逃！红薯！》排行榜上游（同样被 SNI 阻断），走 /goguma/* 前缀
+GOGUMA_UPSTREAM = os.environ.get(
+    "GOGUMA_UPSTREAM", "https://goguma-rank.febrero0713.workers.dev"
+).rstrip("/")
+GOGUMA_PREFIX = "/goguma"
+GOGUMA_ALLOWED_PATHS = {"/board", "/me", "/name", "/submit", "/run"}
 TOKEN = os.environ.get("RELAY_TOKEN", "").strip()
 
 # 只放行游戏真正用到的路由, 避免成为开放代理
@@ -149,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route_ok(self):
         path = self.path.split("?", 1)[0]
+        if path == GOGUMA_PREFIX or path.startswith(GOGUMA_PREFIX + "/"):
+            return path[len(GOGUMA_PREFIX):] in GOGUMA_ALLOWED_PATHS
         return path.rstrip("/") in ALLOWED_PATHS or path in ALLOWED_PATHS
 
     def _authorized(self):
@@ -306,7 +314,10 @@ class Handler(BaseHTTPRequestHandler):
         if path_only == "/name" and method == "POST":
             return self._handle_name(parsed)
 
-        url = UPSTREAM + self.path
+        if path_only.startswith(GOGUMA_PREFIX + "/"):
+            url = GOGUMA_UPSTREAM + self.path[len(GOGUMA_PREFIX):]
+        else:
+            url = UPSTREAM + self.path
         req = urllib.request.Request(url, data=body if body else None,
                                      method=method)
         req.add_header("Content-Type",
